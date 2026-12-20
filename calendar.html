@@ -82,7 +82,10 @@
   .ev{display:block;font-size:11.5px;line-height:1.3;padding:2px 5px;border-radius:5px;margin-bottom:2px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border:0;width:100%;text-align:left;cursor:pointer;background:color-mix(in srgb,var(--c) 16%,transparent);color:var(--ink)}
   .ev.allday{background:var(--c);color:#fff}
   .ev b{font-weight:700}
-  .more{font-size:11px;color:var(--ink3);padding-left:4px}
+  .more{display:block;border:0;background:none;cursor:pointer;font-size:11.5px;font-weight:700;color:var(--blue);padding:1px 4px;border-radius:5px}
+  .more:hover{background:color-mix(in srgb,var(--blue) 12%,transparent)}
+  .day-list{display:flex;flex-direction:column;gap:6px}
+  .day-empty{color:var(--ink3);font-size:14px;padding:18px 0;text-align:center}
 
   .agenda{padding:6px 0}
   .ag-day{display:flex;gap:14px;padding:12px 16px;border-bottom:1px solid var(--line)}
@@ -294,6 +297,13 @@
     <div class="spacer"></div>
     <button class="btn primary" id="vEdit">수정</button>
   </div>
+</dialog>
+
+<!-- 하루 일정 -->
+<dialog id="dayDlg">
+  <div class="dlg-h"><h3 id="dTitle"></h3><button class="btn icon" id="dClose" aria-label="닫기">✕</button></div>
+  <div class="detail"><div class="day-list" id="dBody"></div></div>
+  <div class="dlg-f"><div class="spacer"></div><button class="btn primary" id="dAdd">+ 이 날 일정 추가</button></div>
 </dialog>
 
 <!-- 정기 설교 일정 -->
@@ -550,7 +560,7 @@
         const solid = e.allDay || e.sd !== e.ed;
         h += `<button class="ev ${solid?'allday':''}" style="--c:${esc(e.color)}" data-k="${items.indexOf(e)}" data-date="${ds}" title="${esc(e.title)}">${solid?'':`<b>${e.st}</b> `}${e.sermon?'📖 ':''}${esc(e.title)}</button>`;
       });
-      if (evs.length>max) h += `<div class="more">+${evs.length-max}개</div>`;
+      if (evs.length>max) h += `<button type="button" class="more" data-more="${ds}" title="이 날 일정 모두 보기">+${evs.length-max}개 더보기</button>`;
       h += '</div>';
     }
     $('#view').innerHTML = h + '</div>';
@@ -591,7 +601,7 @@
     const btn = ev.target.closest('[data-k]');
     if (btn){ openDetail(items[+btn.dataset.k], btn.dataset.date); return; }
     const cell = ev.target.closest('.day');
-    if (cell) openEdit(null, cell.dataset.date);
+    if (cell) openDay(cell.dataset.date);   // 날짜나 "+N개"를 누르면 그날 일정을 모두 보여 줍니다
   });
 
   // ---------- 상세 ----------
@@ -616,6 +626,24 @@
     viewDlg.showModal();
   }
   $('#vClose').onclick = () => viewDlg.close();
+
+  // ---------- 하루 일정 ----------
+  const dayDlg = $('#dayDlg'); let dayDate = null;
+  function openDay(ds){
+    dayDate = ds;
+    const d = parseYmd(ds), evs = eventsOn(ds);
+    $('#dTitle').textContent = `${d.getMonth()+1}월 ${d.getDate()}일 (${DOW[d.getDay()]})${evs.length ? ` · 일정 ${evs.length}개` : ''}`;
+    $('#dBody').innerHTML = evs.length ? evs.map(e =>
+      `<button class="ag-ev" style="--c:${esc(e.color)}" data-k="${items.indexOf(e)}" data-date="${ds}"><div class="t">${timeLabel(e, ds)}</div><div><div class="s">${e.sermon?'📖 ':''}${esc(e.title)}</div>${e.sermon&&e.sp.text?`<div class="l">📖 ${esc(e.sp.text)}</div>`:''}${e.location?`<div class="l">📍 ${esc(e.location)}</div>`:''}</div></button>`).join('')
+      : '<div class="day-empty">이 날은 일정이 없습니다.</div>';
+    dayDlg.showModal();
+  }
+  $('#dBody').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-k]'); if (!b) return;
+    dayDlg.close(); openDetail(items[+b.dataset.k], b.dataset.date);
+  });
+  $('#dClose').onclick = () => dayDlg.close();
+  $('#dAdd').onclick = () => { dayDlg.close(); openEdit(null, dayDate); };
   $('#vCopy').onclick = async () => {
     const t = sermonText(viewing);
     try { await navigator.clipboard.writeText(t); toast('설교 개요를 복사했습니다.'); }
@@ -860,7 +888,7 @@
   $('#todayBtn').onclick = () => { cursor = new Date(); cursor.setDate(1); render(); loadEvents(); };
   $('#refresh').onclick = loadEvents;
   // 대화상자 바깥(어두운 배경)을 누르면 닫기
-  [editDlg, viewDlg, tplDlg].forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close(); }));
+  [editDlg, viewDlg, tplDlg, dayDlg].forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close(); }));
   document.querySelectorAll('.seg button').forEach(b => b.onclick = () => { view = b.dataset.view; ls.set(K.view, view); render(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && token() && calendars.length) loadEvents(); });
 
