@@ -85,6 +85,30 @@
   .more{display:block;border:0;background:none;cursor:pointer;font-size:11.5px;font-weight:700;color:var(--blue);padding:1px 4px;border-radius:5px}
   .more:hover{background:color-mix(in srgb,var(--blue) 12%,transparent)}
   .day-list{display:flex;flex-direction:column;gap:6px}
+  /* 주간 할 일 칸 (일요일 앞) */
+  .grid.wk{grid-template-columns:minmax(0,1.25fr) repeat(7,minmax(0,1fr))}
+  .grid.wk > .day:nth-child(7n){border-right:1px solid var(--line)}
+  .grid.wk > .day:nth-child(8n){border-right:0}
+  .dow.todo{color:var(--blue);border-right:2px solid var(--line)}
+  .wk-cell{border-right:2px solid var(--line);border-bottom:1px solid var(--line);padding:5px 6px;cursor:pointer;min-width:0;background:color-mix(in srgb,var(--blue) 6%,var(--surface))}
+  .wk-cell:hover{background:color-mix(in srgb,var(--blue) 11%,var(--surface))}
+  .wk-h{font-size:12px;font-weight:800;color:var(--blue);margin-bottom:3px;white-space:nowrap}
+  .wk-t{font-size:11.5px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink2)}
+  .wk-t.done{text-decoration:line-through;color:var(--ink3)}
+  .wk-s{font-size:11px;color:var(--ink3);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wk-more{font-size:11px;color:var(--blue);font-weight:700}
+  .wk-sec{font-size:13px;font-weight:800;color:var(--ink2);margin:4px 0 2px}
+  .sm-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);background:var(--muted);border-radius:10px;padding:8px 10px;text-align:left;cursor:pointer;width:100%}
+  .sm-row .dt{font-weight:800;font-size:13px;white-space:nowrap}
+  .sm-row .tt{font-size:13.5px;flex:1;min-width:0;overflow-wrap:anywhere}
+  .td-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:6px;align-items:center}
+  .td-row input[type=checkbox]{width:20px;height:20px;accent-color:var(--blue)}
+  .td-row input[type=text],.td-add input{width:100%;min-width:0;border:1px solid var(--line);background:var(--muted);border-radius:9px;padding:8px 10px;font-size:14.5px}
+  .td-row.done input[type=text]{text-decoration:line-through;color:var(--ink3)}
+  .td-row select,.td-add select{border:1px solid var(--line);background:var(--muted);border-radius:9px;padding:8px 4px;font-size:13px;max-width:92px}
+  .td-row .dot{width:9px;height:9px}
+  .td-add{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;margin-top:4px}
+  .td-empty{color:var(--ink3);font-size:13.5px;padding:6px 0}
   .day-empty{color:var(--ink3);font-size:14px;padding:18px 0;text-align:center}
 
   .agenda{padding:6px 0}
@@ -144,6 +168,14 @@
     .ev{font-size:0;height:6px;padding:0;border-radius:3px;background:var(--c)}
     .ev *{display:none}
     .more{font-size:10px;padding:0}
+    .grid.wk{grid-template-columns:minmax(0,.85fr) repeat(7,minmax(0,1fr))}
+    .wk-cell{padding:3px 2px;text-align:center}
+    .wk-h{font-size:10.5px;white-space:normal;line-height:1.3}
+    .wk-t,.wk-s,.wk-more,.wk-lab{display:none}
+    .wk-h{display:flex;flex-direction:column;align-items:center;gap:1px}
+    .td-row{grid-template-columns:auto minmax(0,1fr) auto}
+    .td-row select{grid-column:2;max-width:none;width:100%}
+    .td-row .td-del{grid-row:1;grid-column:3}
     .toolbar .month{min-width:0;flex:0 0 auto;font-size:17px;white-space:nowrap}
     .two{grid-template-columns:1fr}
   }
@@ -297,6 +329,13 @@
     <div class="spacer"></div>
     <button class="btn primary" id="vEdit">수정</button>
   </div>
+</dialog>
+
+<!-- 이번 주 할 일 -->
+<dialog id="wkDlg">
+  <div class="dlg-h"><h3 id="wTitle"></h3><button class="btn icon" id="wClose" aria-label="닫기">✕</button></div>
+  <div class="dlg-b" id="wBody"></div>
+  <div class="dlg-f"><span id="wStatus" style="font-size:12.5px;color:var(--ink3);align-self:center"></span><div class="spacer"></div><button class="btn" id="wCarry">못 한 일 다음 주로 →</button></div>
 </dialog>
 
 <!-- 하루 일정 -->
@@ -517,13 +556,15 @@
           const params = { singleEvents:'true', orderBy:'startTime', timeMin:start.toISOString(), timeMax:end.toISOString(), maxResults:'2500' };
           if (pageToken) params.pageToken = pageToken;
           const data = await api(evPath(cal.id), { params });
-          (data.items || []).forEach(ev => { if (ev.status !== 'cancelled' && ev.start) out.push(normalize(ev, cal)); });
+          (data.items || []).forEach(ev => { if (ev.status !== 'cancelled' && ev.start && ev.extendedProperties?.private?.oh_todo !== '1') out.push(normalize(ev, cal)); });
           pageToken = data.nextPageToken;
         } while (pageToken);
         return out;
       }));
+      const tds = await loadTodos(start, end).catch(() => null);
       if (seq !== loadSeq) return;
       items = lists.flat();
+      if (tds){ if (wkSun && wkDlg.open && todos[wkSun]) tds[wkSun] = todos[wkSun]; todos = tds; }
     } catch(e){ if (seq === loadSeq) toast(e.message); }
     finally { if (seq === loadSeq){ $('#loading').hidden = true; render(); } }
   }
@@ -550,9 +591,10 @@
   }
   function renderMonth(){
     const { start, cells } = gridRange(), month = cursor.getMonth();
-    let h = '<div class="grid">' + DOW.map((d,i)=>`<div class="dow ${i===0?'sun':i===6?'sat':''}">${d}</div>`).join('');
+    let h = '<div class="grid wk"><div class="dow todo">📝<span class="wk-lab"> 할 일</span></div>' + DOW.map((d,i)=>`<div class="dow ${i===0?'sun':i===6?'sat':''}">${d}</div>`).join('');
     for (let i=0;i<cells;i++){
       const d = new Date(start); d.setDate(start.getDate()+i);
+      if (i % 7 === 0) h += weekCell(ymd(d));
       const ds = ymd(d), evs = eventsOn(ds), max = 3;
       const cls = ['day', d.getMonth()!==month?'out':'', ds===todayStr?'today':'', d.getDay()===0?'sun':d.getDay()===6?'sat':''].join(' ');
       h += `<div class="${cls}" data-date="${ds}"><div class="num">${d.getDate()}</div>`;
@@ -600,6 +642,8 @@
     if (ev.target.closest('#tplBtn')) return openTpl();
     const btn = ev.target.closest('[data-k]');
     if (btn){ openDetail(items[+btn.dataset.k], btn.dataset.date); return; }
+    const wk = ev.target.closest('.wk-cell');
+    if (wk) return openWeek(wk.dataset.wk);
     const cell = ev.target.closest('.day');
     if (cell) openDay(cell.dataset.date);   // 날짜나 "+N개"를 누르면 그날 일정을 모두 보여 줍니다
   });
@@ -626,6 +670,138 @@
     viewDlg.showModal();
   }
   $('#vClose').onclick = () => viewDlg.close();
+
+  // ---------- 이번 주 할 일 ----------
+  // 주마다 일요일에 '📝 이번 주 할 일' 하루 종일 일정(개인 캘린더)을 하나 두고, 설명란의 ☐/☑ 줄을 할 일 목록으로 씁니다.
+  // 그래서 구글 캘린더 · Notion Calendar · 아이폰 캘린더에서도 그 주 할 일이 글로 보입니다.
+  const TD_CATS = [['','분류 없음',''],['설교','설교·예배','#2F73F2'],['심방','심방·상담','#16A06B'],['행정','행정·회의','#E08A16'],['개인','개인','#D9467A']];
+  const tdColor = c => (TD_CATS.find(x => x[0] === c) || TD_CATS[0])[2];
+  const TD_SEP = '\n――――\n';
+  let todos = {}, wkSun = null, tdTimer = null, tdQueue = Promise.resolve();
+  const todoCal = () => calendars.find(c => c.primary && writable(c)) || calendars.find(writable);
+  function parseTodo(desc){
+    const out = [];
+    String(desc || '').split(TD_SEP)[0].split('\n').forEach(l => {
+      const m = l.trim().match(/^([☐☑□■✓✔]|\[[ xX]?\])\s*(?:\[(설교|심방|행정|개인)\]\s*)?(.+)$/);
+      if (m) out.push({ done:/[☑■✓✔]|\[[xX]\]/.test(m[1]), cat:m[2] || '', t:m[3].trim() });
+    });
+    return out;
+  }
+  function todoDesc(list){
+    const n = list.filter(x => x.done).length;
+    return `📝 이번 주 할 일 (${n}/${list.length} 완료)\n` + list.map(x => `${x.done ? '☑' : '☐'} ${x.cat ? '[' + x.cat + '] ' : ''}${x.t}`).join('\n')
+      + TD_SEP + '사역 일정 캘린더에서 관리합니다. ☐/☑ 줄을 고치면 그대로 반영됩니다.';
+  }
+  async function loadTodos(start, end){
+    const cal = todoCal(); if (!cal) return {};
+    const out = {};
+    const data = await api(evPath(cal.id), { params:{ privateExtendedProperty:'oh_todo=1', singleEvents:'true', timeMin:start.toISOString(), timeMax:end.toISOString(), maxResults:'250' } });
+    (data.items || []).forEach(ev => {
+      if (ev.status === 'cancelled' || !ev.start || !ev.start.date || out[ev.start.date]) return;
+      out[ev.start.date] = { id:ev.id, calId:cal.id, items:parseTodo(plain(ev.description)) };
+    });
+    return out;
+  }
+  const weekOf = sun => todos[sun] || (todos[sun] = { id:null, calId:(todoCal() || {}).id, items:[] });
+  const weekSermons = sun => { const sat = addDays(sun, 6); return items.filter(e => e.sermon && e.sd >= sun && e.sd <= sat).sort((a,b) => a.sd.localeCompare(b.sd) || a.st.localeCompare(b.st)); };
+  function weekCell(sun){
+    const w = todos[sun], list = w ? w.items : [], n = list.filter(x => x.done).length, sm = weekSermons(sun);
+    let h = `<div class="wk-cell" data-wk="${sun}" title="이번 주 할 일"><div class="wk-h">📝${list.length ? ` ${n}/${list.length}` : '<span class="wk-lab"> 할 일</span>'}</div>`;
+    list.slice(0, 3).forEach(x => { h += `<div class="wk-t${x.done ? ' done' : ''}">${x.done ? '☑' : '☐'} ${esc(x.t)}</div>`; });
+    if (list.length > 3) h += `<div class="wk-more">+${list.length - 3}개</div>`;
+    if (sm.length) h += `<div class="wk-s">📖 설교 ${sm.length}편</div>`;
+    return h + '</div>';
+  }
+  const wkDlg = $('#wkDlg');
+  const setTdStatus = t => { $('#wStatus').textContent = t; };
+  function saveTodo(sun){
+    tdQueue = tdQueue.then(async () => {
+      const w = todos[sun]; if (!w) return;
+      if (!w.calId){ throw new Error('할 일을 저장할 수 있는 캘린더가 없습니다'); }
+      const list = w.items.filter(x => x.t.trim());
+      setTdStatus('저장 중…');
+      if (!list.length){
+        if (w.id){ await api(evPath(w.calId, w.id), { method:'DELETE' }).catch(e => { if (!/404|410|deleted/i.test(e.message)) throw e; }); w.id = null; }
+      } else {
+        const n = list.filter(x => x.done).length;
+        const body = { summary:`📝 이번 주 할 일 (${n}/${list.length})`, description:todoDesc(list), ...timesBody(true, sun, sun),
+          reminders:{ useDefault:false, overrides:[] }, transparency:'transparent', extendedProperties:{ private:{ oh_todo:'1' } } };
+        if (w.id) await api(evPath(w.calId, w.id), { method:'PATCH', body });
+        else { const r = await api(evPath(w.calId), { method:'POST', body }); w.id = r && r.id; }
+      }
+      setTdStatus('저장됨 · 구글 캘린더');
+      if (view === 'month') render();
+    }).catch(e => { setTdStatus('저장하지 못했습니다'); toast('할 일을 저장하지 못했습니다: ' + e.message); });
+    return tdQueue;
+  }
+  const saveSoon = () => { clearTimeout(tdTimer); const sun = wkSun; tdTimer = setTimeout(() => { tdTimer = null; saveTodo(sun); }, 700); };
+  const flushTd = () => { if (tdTimer){ clearTimeout(tdTimer); tdTimer = null; saveTodo(wkSun); } };
+  function catOptions(sel){ return TD_CATS.map(([v, l]) => `<option value="${v}" ${v === sel ? 'selected' : ''}>${l}</option>`).join(''); }
+  function renderWeek(){
+    const sun = wkSun, w = weekOf(sun), sm = weekSermons(sun);
+    let h = '';
+    if (sm.length){
+      h += '<div class="wk-sec">📖 이번 주 설교 준비</div>';
+      h += sm.map(e => { const d = parseYmd(e.sd), st = e.sp.status;
+        return `<button class="sm-row" data-k="${items.indexOf(e)}" data-date="${e.sd}"><span class="dt">${d.getMonth()+1}/${d.getDate()} (${DOW[d.getDay()]})</span><span class="tt">${esc(e.sp.title || e.title)}${e.sp.text ? ` <span style="color:var(--ink3)">· ${esc(e.sp.text)}</span>` : ''}</span>${st ? `<span class="badge" style="background:${STATUS_COLOR[st] || '#5C6A93'}">${esc(st)}</span>` : '<span style="font-size:12px;color:var(--ink3)">상태 미정</span>'}</button>`; }).join('');
+    }
+    h += '<div class="wk-sec">✅ 할 일</div>';
+    h += w.items.length ? w.items.map((x, i) => `<div class="td-row${x.done ? ' done' : ''}" data-i="${i}">
+        <input type="checkbox" ${x.done ? 'checked' : ''} aria-label="완료">
+        <input type="text" value="${esc(x.t)}" aria-label="할 일" style="border-left:4px solid ${tdColor(x.cat) || 'var(--line)'}">
+        <select aria-label="분류">${catOptions(x.cat)}</select>
+        <button class="btn icon td-del" type="button" aria-label="삭제">✕</button></div>`).join('')
+      : '<div class="td-empty">아직 할 일이 없습니다. 아래에 적고 Enter를 누르세요.</div>';
+    h += `<form class="td-add" id="tdAdd"><input id="tdNew" placeholder="할 일을 적고 Enter" autocomplete="off"><select id="tdNewCat" aria-label="분류">${catOptions('')}</select><button class="btn primary" type="submit">추가</button></form>`;
+    $('#wBody').innerHTML = h;
+  }
+  function openWeek(sun){
+    if (!todoCal()) return toast('할 일을 저장할 수 있는 캘린더가 없습니다.');
+    wkSun = sun;
+    const a = parseYmd(sun), b = parseYmd(addDays(sun, 6));
+    $('#wTitle').textContent = `${a.getMonth()+1}월 ${a.getDate()}일 ~ ${b.getMonth()+1}월 ${b.getDate()}일 · 이번 주 할 일`;
+    setTdStatus(todos[sun] && todos[sun].id ? '구글 캘린더에 저장되어 있습니다' : '');
+    renderWeek(); wkDlg.showModal();
+  }
+  $('#wBody').addEventListener('click', ev => {
+    const sm = ev.target.closest('.sm-row');
+    if (sm){ flushTd(); wkDlg.close(); return openDetail(items[+sm.dataset.k], sm.dataset.date); }
+    const del = ev.target.closest('.td-del');
+    if (del){ const w = weekOf(wkSun); w.items.splice(+del.closest('.td-row').dataset.i, 1); clearTimeout(tdTimer); tdTimer = null; renderWeek(); saveTodo(wkSun); }
+  });
+  $('#wBody').addEventListener('change', ev => {
+    const row = ev.target.closest('.td-row'); if (!row) return;
+    const x = weekOf(wkSun).items[+row.dataset.i]; if (!x) return;
+    if (ev.target.type === 'checkbox'){ x.done = ev.target.checked; row.classList.toggle('done', x.done); clearTimeout(tdTimer); tdTimer = null; saveTodo(wkSun); }
+    else if (ev.target.tagName === 'SELECT'){ x.cat = ev.target.value; row.querySelector('input[type=text]').style.borderLeftColor = tdColor(x.cat) || 'var(--line)'; clearTimeout(tdTimer); tdTimer = null; saveTodo(wkSun); }
+  });
+  $('#wBody').addEventListener('input', ev => {
+    const row = ev.target.closest('.td-row'); if (!row || ev.target.type !== 'text') return;
+    const x = weekOf(wkSun).items[+row.dataset.i]; if (x){ x.t = ev.target.value; saveSoon(); }
+  });
+  $('#wBody').addEventListener('submit', ev => {
+    ev.preventDefault();
+    const t = $('#tdNew').value.trim(); if (!t) return;
+    weekOf(wkSun).items.push({ t, done:false, cat:$('#tdNewCat').value });
+    clearTimeout(tdTimer); tdTimer = null; renderWeek(); saveTodo(wkSun);
+    $('#tdNew').focus();
+  });
+  $('#wClose').onclick = () => wkDlg.close();
+  wkDlg.addEventListener('close', () => { flushTd(); if (view === 'month') render(); });
+  $('#wCarry').onclick = async () => {
+    const w = weekOf(wkSun), left = w.items.filter(x => !x.done && x.t.trim());
+    if (!left.length) return toast('다음 주로 넘길 일이 없습니다.');
+    const next = addDays(wkSun, 7), nd = parseYmd(next);
+    if (!confirm(`체크하지 못한 일 ${left.length}개를 다음 주(${nd.getMonth()+1}월 ${nd.getDate()}일 주간)로 옮길까요?`)) return;
+    flushTd();
+    try {
+      if (!todos[next]){ const got = await loadTodos(nd, parseYmd(addDays(next, 1))); todos[next] = got[next] || { id:null, calId:todoCal().id, items:[] }; }
+    } catch(e){ return toast('다음 주 할 일을 불러오지 못했습니다: ' + e.message); }
+    todos[next].items.push(...left.map(x => ({ ...x })));
+    w.items = w.items.filter(x => x.done || !x.t.trim());
+    renderWeek(); saveTodo(next); await saveTodo(wkSun);
+    toast(`${left.length}개를 다음 주로 옮겼습니다.`);
+  };
 
   // ---------- 하루 일정 ----------
   const dayDlg = $('#dayDlg'); let dayDate = null;
@@ -888,7 +1064,7 @@
   $('#todayBtn').onclick = () => { cursor = new Date(); cursor.setDate(1); render(); loadEvents(); };
   $('#refresh').onclick = loadEvents;
   // 대화상자 바깥(어두운 배경)을 누르면 닫기
-  [editDlg, viewDlg, tplDlg, dayDlg].forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close(); }));
+  [editDlg, viewDlg, tplDlg, dayDlg, wkDlg].forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close(); }));
   document.querySelectorAll('.seg button').forEach(b => b.onclick = () => { view = b.dataset.view; ls.set(K.view, view); render(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && token() && calendars.length) loadEvents(); });
 
